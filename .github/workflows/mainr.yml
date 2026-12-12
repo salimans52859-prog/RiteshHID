@@ -1,0 +1,58 @@
+name: NR Build APK From URL
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo_url:
+        description: 'Android Source Code ka GitHub URL dalo'
+        required: true
+        type: string
+      branch:
+        description: 'Branch name'
+        required: true
+        default: 'main'
+        type: string
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Source Code Clone Karo
+        run: |
+          git clone --depth 1 --branch ${{ inputs.branch }} ${{ inputs.repo_url }} source
+          ls -la source
+
+      - name: Java 17 Setup
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Android SDK, NDK, Platform Setup
+        uses: android-actions/setup-android@v3
+
+      - name: SDK Tools Install Karo
+        run: |
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
+
+      - name: APK Compile Karo
+        working-directory: source
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug assembleRelease --stacktrace
+
+      - name: Output Folder Banao
+        run: |
+          mkdir -p output
+          find source -name "*.apk" -exec cp {} output/ \;
+          find source -name "*.aab" -exec cp {} output/ \;
+          find source -name "*.so" -exec cp {} output/ \;
+          find source -name "*.aar" -exec cp {} output/ \;
+          ls -lh output
+
+      - name: Output Download Ke Liye Upload Karo
+        uses: actions/upload-artifact@v4
+        with:
+          name: output-builds
+          path: output/
+          retention-days: 7
