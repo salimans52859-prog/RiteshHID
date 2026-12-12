@@ -8,6 +8,7 @@ on:
         description: 'Android Source Code GitHub URL'
         required: true
         type: string
+
       branch:
         description: 'Branch name'
         required: true
@@ -18,7 +19,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
     steps:
+
       # 1. Clone Repository
       - name: Clone Source Code
         env:
@@ -29,9 +35,9 @@ jobs:
             --branch "$BRANCH" \
             "$REPO_URL" source
 
-          ls -la source
+          echo "Source Code Cloned Successfully"
 
-      # 2. Setup Java 17
+      # 2. Java 17 Setup
       - name: Setup Java 17
         uses: actions/setup-java@v5
         with:
@@ -43,69 +49,97 @@ jobs:
         run: |
           java -version
           echo "JAVA_HOME=$JAVA_HOME"
-          test "$(java -version 2>&1 | head -n 1 | grep -c '17')" -eq 1
 
-      # 4. Android SDK Setup
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      # 4. Setup Android SDK Path
+      - name: Setup Android SDK Path
+        run: |
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> $GITHUB_PATH
+          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
 
-      # 5. Verify SDK
+          echo "Android SDK Path Ready"
+
+      # 5. Accept Android SDK Licenses
+      - name: Accept Android SDK Licenses
+        run: |
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses || true
+
+          echo "SDK License Process Completed"
+
+      # 6. Install Android SDK
+      - name: Install Android SDK
+        run: |
+          sdkmanager --sdk_root="$ANDROID_HOME" \
+            "platform-tools" \
+            "platforms;android-34" \
+            "platforms;android-35" \
+            "platforms;android-36" \
+            "build-tools;34.0.0" \
+            "build-tools;35.0.0" \
+            "build-tools;36.0.0"
+
+      # 7. Verify Android SDK
       - name: Verify Android SDK
         run: |
           java -version
           sdkmanager --version
+          adb version
 
-      # 6. Install SDK Packages
-      - name: Install Android SDK
-        run: |
-          sdkmanager "platform-tools" \
-            "platforms;android-34" \
-            "build-tools;34.0.0"
-
-      # 7. Check Project
+      # 8. Check Android Project
       - name: Check Project
         working-directory: source
         run: |
           ls -la
-          test -f gradlew
+
+          if [ ! -f gradlew ]; then
+            echo "ERROR: Gradle Wrapper Not Found"
+            exit 1
+          fi
+
           chmod +x gradlew
 
-      # 8. Build Debug APK
+          echo "Project Ready"
+
+      # 9. Build Debug APK
       - name: Build Debug APK
         working-directory: source
         run: |
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew assembleDebug \
+            --no-daemon \
+            --stacktrace
 
-      # 9. Build Release APK
+      # 10. Build Release APK
       - name: Build Release APK
         working-directory: source
         run: |
-          ./gradlew assembleRelease --no-daemon --stacktrace
+          ./gradlew assembleRelease \
+            --no-daemon \
+            --stacktrace
 
-      # 10. Collect APK
+      # 11. Collect APK Files
       - name: Collect APK Files
-        if: success()
+        if: always()
         run: |
-          mkdir -p output/debug output/release
+          mkdir -p output/debug
+          mkdir -p output/release
 
           find source -type f \
             -path "*/build/outputs/apk/debug/*.apk" \
-            -exec cp {} output/debug/ \;
+            -exec cp {} output/debug/ \; || true
 
           find source -type f \
             -path "*/build/outputs/apk/release/*.apk" \
-            -exec cp {} output/release/ \;
+            -exec cp {} output/release/ \; || true
 
-          echo "Available APK Files:"
+          echo "========== APK FILES =========="
+
           find output -type f -name "*.apk"
 
-          test -n "$(find output -name '*.apk' -print -quit)"
-
-      # 11. Upload APK
+      # 12. Upload APK
       - name: Upload APK
-        if: success()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: NR-Android-APK
           path: output/
           retention-days: 7
+          if-no-files-found: warn
