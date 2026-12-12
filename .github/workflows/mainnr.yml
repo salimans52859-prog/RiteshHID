@@ -1,0 +1,113 @@
+name: NRK Build APK From URL
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo_url:
+        description: 'Android Source Code GitHub URL'
+        required: true
+        type: string
+      branch:
+        description: 'Branch name'
+        required: true
+        default: 'main'
+        type: string
+      github_username:
+        description: 'GitHub Username (Private repo ke liye, Public hai to khali chhodo)'
+        required: false
+        type: string
+      github_token:
+        description: 'GitHub Token (Password nahi chalega, Public hai to khali chhodo)'
+        required: false
+        type: string
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
+    steps:
+      - name: Clone Source Code
+        env:
+          REPO_URL: ${{ inputs.repo_url }}
+          BRANCH: ${{ inputs.branch }}
+          GH_USER: ${{ inputs.github_username }}
+          GH_TOKEN: ${{ inputs.github_token }}
+        run: |
+          if [ -n "$GH_TOKEN" ] && [ -n "$GH_USER" ]; then
+            echo "::add-mask::$GH_TOKEN"
+            CLEAN_URL=$(echo "$REPO_URL" | sed 's|https://||; s|http://||')
+            git clone --depth 1 --branch "$BRANCH" "https://${GH_USER}:${GH_TOKEN}@${CLEAN_URL}" source
+          else
+            git clone --depth 1 --branch "$BRANCH" "$REPO_URL" source
+          fi
+          echo "Source Code Cloned Successfully"
+
+      - name: Setup Java 11 aur 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: |
+            11
+            17
+
+      - name: Setup Android SDK Path
+        run: |
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> $GITHUB_PATH
+          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
+
+      - name: Accept Licenses aur Install SDK Java 17 Se
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
+        run: |
+          export PATH=$JAVA_HOME/bin:$PATH
+          java -version
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses || true
+          sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-28" "platforms;android-29" "platforms;android-30" "platforms;android-33" "platforms;android-34" "platforms;android-35" "build-tools;28.0.3" "build-tools;29.0.3" "build-tools;30.0.3" "build-tools;34.0.0" "build-tools;35.0.0" "ndk;25.1.8937393" "cmake;3.22.1"
+
+      - name: Check Project
+        working-directory: source
+        run: |
+          ls -la
+          if [ ! -f gradlew ]; then
+            echo "ERROR: Gradle Wrapper Not Found"
+            find . -name gradlew
+            exit 1
+          fi
+          chmod +x gradlew
+
+      - name: Build Debug APK Java 11 Se
+        working-directory: source
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_11_X64 }}
+        run: |
+          export PATH=$JAVA_HOME/bin:$PATH
+          java -version
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Build Release APK Java 11 Se
+        working-directory: source
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_11_X64 }}
+        run: |
+          export PATH=$JAVA_HOME/bin:$PATH
+          ./gradlew assembleRelease --no-daemon --stacktrace || true
+
+      - name: Collect APK Files
+        if: always()
+        run: |
+          mkdir -p output/debug output/release
+          find source -type f -path "*/build/outputs/apk/debug/*.apk" -exec cp {} output/debug/ \; || true
+          find source -type f -path "*/build/outputs/apk/release/*.apk" -exec cp {} output/release/ \; || true
+          find output -type f -name "*.apk"
+
+      - name: Upload APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NR-Android-APK
+          path: output/
+          retention-days: 7
+          if-no-files-found: warn
