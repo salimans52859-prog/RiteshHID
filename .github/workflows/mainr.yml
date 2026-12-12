@@ -1,58 +1,62 @@
-name: NR Build APK From URL
+name: Build APK From URL
 
 on:
   workflow_dispatch:
     inputs:
       repo_url:
-        description: 'Android Source Code ka GitHub URL dalo'
+        description: 'Android Source Code ka GitHub URL'
         required: true
-        type: string
+        default: 'https://github.com/lbdroid/HFPClient.git'
       branch:
-        description: 'Branch name'
+        description: 'Branch'
         required: true
-        default: 'main'
-        type: string
+        default: 'master'
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - name: Source Code Clone Karo
-        run: |
-          git clone --depth 1 --branch ${{ inputs.branch }} ${{ inputs.repo_url }} source
-          ls -la source
+      - name: Clone
+        run: git clone --depth 1 --branch ${{ inputs.branch }} ${{ inputs.repo_url }} source
 
-      - name: Java 17 Setup
-        uses: actions/setup-java@v4
+      - name: Project Check Karo
+        run: |
+          cat source/build.gradle
+          cat source/app/build.gradle
+          cat source/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Java 11 Setup
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '11'
 
-      - name: Android SDK, NDK, Platform Setup
+      - name: Android SDK Setup
         uses: android-actions/setup-android@v3
 
-      - name: SDK Tools Install Karo
+      - name: Saare SDK Install Karo
         run: |
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager "platform-tools" "platforms;android-28" "platforms;android-29" "platforms;android-30" "platforms;android-33" "platforms;android-34" "build-tools;28.0.3" "build-tools;29.0.3" "build-tools;30.0.3" "build-tools;34.0.0" "ndk;25.1.8937393" "cmake;3.22.1"
 
       - name: APK Compile Karo
         working-directory: source
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug assembleRelease --stacktrace
+          ./gradlew assembleDebug --stacktrace
 
-      - name: Output Folder Banao
+      - name: Output Folder
+        if: always()
         run: |
           mkdir -p output
-          find source -name "*.apk" -exec cp {} output/ \;
-          find source -name "*.aab" -exec cp {} output/ \;
-          find source -name "*.so" -exec cp {} output/ \;
-          find source -name "*.aar" -exec cp {} output/ \;
+          find source -name "*.apk" -exec cp -v {} output/ \;
+          find source -name "*.so" -exec cp -v {} output/ \;
+          find source -name "*.aar" -exec cp -v {} output/ \;
           ls -lh output
 
-      - name: Output Download Ke Liye Upload Karo
+      - name: Download Ke Liye Upload
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: output-builds
           path: output/
-          retention-days: 7
