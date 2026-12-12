@@ -19,27 +19,50 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Source Code
+      # 1. Clone Repository
+      - name: Clone Source Code
+        env:
+          REPO_URL: ${{ inputs.repo_url }}
+          BRANCH: ${{ inputs.branch }}
         run: |
           git clone --depth 1 \
-            --branch "${{ inputs.branch }}" \
-            "${{ inputs.repo_url }}" source
+            --branch "$BRANCH" \
+            "$REPO_URL" source
 
+          ls -la source
+
+      # 2. Setup Java 17
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
+      # 3. Verify Java
+      - name: Verify Java
+        run: |
+          java -version
+          echo "JAVA_HOME=$JAVA_HOME"
+          test "$(java -version 2>&1 | head -n 1 | grep -c '17')" -eq 1
+
+      # 4. Android SDK Setup
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
+      # 5. Verify SDK
+      - name: Verify Android SDK
+        run: |
+          java -version
+          sdkmanager --version
+
+      # 6. Install SDK Packages
       - name: Install Android SDK
         run: |
           sdkmanager "platform-tools" \
             "platforms;android-34" \
             "build-tools;34.0.0"
 
+      # 7. Check Project
       - name: Check Project
         working-directory: source
         run: |
@@ -47,34 +70,42 @@ jobs:
           test -f gradlew
           chmod +x gradlew
 
+      # 8. Build Debug APK
       - name: Build Debug APK
         working-directory: source
         run: |
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
+      # 9. Build Release APK
       - name: Build Release APK
         working-directory: source
         run: |
-          ./gradlew assembleRelease --stacktrace
+          ./gradlew assembleRelease --no-daemon --stacktrace
 
+      # 10. Collect APK
       - name: Collect APK Files
+        if: success()
         run: |
           mkdir -p output/debug output/release
 
-          find source -path "*/build/outputs/apk/debug/*.apk" \
+          find source -type f \
+            -path "*/build/outputs/apk/debug/*.apk" \
             -exec cp {} output/debug/ \;
 
-          find source -path "*/build/outputs/apk/release/*.apk" \
+          find source -type f \
+            -path "*/build/outputs/apk/release/*.apk" \
             -exec cp {} output/release/ \;
 
-          echo "APK Files:"
-          find output -name "*.apk"
+          echo "Available APK Files:"
+          find output -type f -name "*.apk"
 
           test -n "$(find output -name '*.apk' -print -quit)"
 
+      # 11. Upload APK
       - name: Upload APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: android-apk-builds
+          name: NR-Android-APK
           path: output/
           retention-days: 7
