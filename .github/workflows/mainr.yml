@@ -1,4 +1,4 @@
-name: Build APK From URL
+name: NRM Build APK From URL
 
 on:
   workflow_dispatch:
